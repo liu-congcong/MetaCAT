@@ -17,7 +17,7 @@ class ProcessBar:
         deltaTime *= (1 - x) / (x + 1e-3)
         hours, deltaTime = divmod(deltaTime, 3600)
         minutes, seconds = divmod(deltaTime, 60)
-        bar = f'|{"█" * floor(x * self.width):<{self.width}}|'
+        bar = f'|{"-" * floor(x * self.width):<{self.width}}|'
         print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} {bar} ({hours:02.0f}:{minutes:02.0f}:{seconds:02.0f}).', end = '\r' if x < 1 else '\n', flush = True)
         return None
 

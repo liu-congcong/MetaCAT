@@ -149,34 +149,31 @@ def main(parameters):
     bam.bamIndexCreate((ctypes.c_char_p * n)(*encodedBamFiles), (ctypes.c_char_p * n)(*encodedIndexFiles), ctypes.c_size_t(n), ctypes.c_size_t(parameters.threads_index))
     bamIndices = bam.bamIndexRead((ctypes.c_char_p * n)(*encodedIndexFiles), ctypes.c_size_t(n), ctypes.c_size_t(parameters.threads_index))
 
-    sequences = list()
-    lengths = list()
-    for i in range(bamIndices[0].n):
-        sequences.append(bamIndices[0].sequences[i].decode('ascii'))
-        lengths.append(bamIndices[0].lengths[i])
     m = bamIndices[0].n
-    X = RawArray(ctypes.c_uint64, 3 * m * n)
-    x = numpy.ndarray(shape = (3, m, n), dtype = numpy.uint64, buffer = X)
+    sequences = list()
+    lengths = numpy.array(bamIndices[0].lengths[ : m], dtype = numpy.uint32)
+    for i in range(m):
+        sequences.append(bamIndices[0].sequences[i].decode('ascii'))
+    x = numpy.empty(shape = (3, m, n), dtype = numpy.uint64)
     for i in range(n):
         x[0, : , i] = bamIndices[i].fileOffsets[ : m]
         x[1, : , i] = bamIndices[i].dataOffsets[ : m]
         x[2, : , i] = bamIndices[i].dataSizes[ : m]
     bam.bamIndexFree(bamIndices, ctypes.c_size_t(n))
-
     individuals = [os.path.splitext(os.path.basename(i))[0] for i in parameters.bam]
 
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Loading annotation file.', flush = True)
+    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Loading annotation file', flush = True)
     cluster2i, classifications = readAnnotationFile(parameters.annotation)
 
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Calling variants.', flush = True)
+    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Calling variants', flush = True)
     queue, processes, tempfiles, n = createProcesses(parameters.bam, parameters.threads_call, parameters.mapq, parameters.identity, parameters.coverage, parameters.depth, numpy.sum(lengths))
     for sequence, length, fileOffset, dataOffset, dataSize in zip(sequences, lengths, x[0], x[1], x[2]):
         i = cluster2i[sequence.split('.', maxsplit = 1)[0]]
         queue.put((sequence, classifications[i], length, fileOffset, dataOffset, dataSize))
     freeProcesses(queue, processes)
 
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Writing to \"{parameters.output}\".', flush = True)
+    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Writing to \"{parameters.output}\"', flush = True)
     writeFile('\t'.join(individuals), tempfiles, parameters.output)
 
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Finished.', flush = True)
+    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Finished', flush = True)
     return None
