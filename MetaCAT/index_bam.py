@@ -1,10 +1,14 @@
-from datetime import datetime
+import ctypes
 
-from .bam import indexBam
+from .bam import bam
 
 
 def main(parameters):
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Indexing all bam files.', flush = True)
-    indexBam(parameters.bam, parameters.threads)
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Finished.', flush = True)
+    encodedBamFiles = list()
+    encodedIndexFiles = list()
+    for i in parameters.bam:
+        encodedBamFiles.append(i.encode())
+        encodedIndexFiles.append(f'{i}.index'.encode())
+    n = len(parameters.bam)
+    bam.bamIndexCreate((ctypes.c_char_p * n)(*encodedBamFiles), (ctypes.c_char_p * n)(*encodedIndexFiles), ctypes.c_size_t(n), ctypes.c_size_t(parameters.threads))
     return None

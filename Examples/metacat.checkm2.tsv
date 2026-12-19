@@ -1,0 +1,5 @@
+Name	Completeness	Contamination	Completeness_Model_Used	Translation_Table_Used	Coding_Density	Contig_N50	Average_Gene_Length	Genome_Size	GC_Content	Total_Coding_Sequences	Additional_Notes
+c1i1.metacat.1	99.75	4.8	Neural Network (Specific Model)	11	0.879	4128	256.73696571160167	1863488	0.38	2129	None
+c1i1.metacat.2	99.08	0.72	Neural Network (Specific Model)	11	0.915	4143	268.2796564680623	1635999	0.39	1863	None
+c1i2.metacat.1	99.75	4.8	Neural Network (Specific Model)	11	0.879	4128	256.73696571160167	1863488	0.38	2129	None
+c1i2.metacat.2	99.08	0.72	Neural Network (Specific Model)	11	0.915	4143	268.2796564680623	1635999	0.39	1863	None

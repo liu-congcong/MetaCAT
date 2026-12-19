@@ -1,15 +1,13 @@
+import ctypes
 import gzip
 import os
-from ctypes import c_float, c_int64
 from datetime import datetime
-from multiprocessing import Process, Queue
-from multiprocessing.sharedctypes import RawArray, Value
+from pathlib import Path
+from uuid import uuid4
 
 import numpy
-from threadpoolctl import threadpool_limits
 
-from .bam import getUngappedRegions, indexBam, readIndex
-from .processbar import ProcessBar
+from .bam import bam
 
 
 def isGzipped(file):
@@ -49,77 +47,15 @@ def readAnnotationFile(file):
     return (tree, cluster2nodes)
 
 
-@threadpool_limits.wrap(limits = 1)
-def abundanceProcess(queue, x, n, m, cluster2nodes, trim, mapq, identity, abundance, M):
-    processBar = ProcessBar(m)
-    x = numpy.ndarray(shape = (n, m), dtype = numpy.float32, buffer = x)
-    cluster2i = dict((cluster, i) for i, cluster in enumerate(cluster2nodes.keys()))
-    while True:
-        i, file = queue.get()
-        if i is None:
-            break
-        unmappedReads = 0
-        y = numpy.zeros(shape = (len(cluster2nodes), 3), dtype = numpy.float32) # depth, length, mappedReads #
-        marker, headerFileOffset, headerDataOffset, sequences, lengths, fileOffsets, dataOffsets, dataSizes = readIndex(f'{file}.index')
-        for sequence, length in zip(sequences, lengths):
-            if sequence:
-                y[cluster2i[sequence.split('.', maxsplit = 1)[0]], 1] += max(0, length - 2 * trim)
-        j0 = -2
-        for j in getUngappedRegions(file, headerFileOffset, headerDataOffset, sum(dataSizes), mapq, identity):
-            if (k := cluster2i.get(sequences[j[0]].split('.', maxsplit = 1)[0], -1)) >= 0:
-                if j[0] != j0:
-                    minPosition = trim
-                    maxPosition = lengths[j[0]] - trim
-                    j0 = j[0]
-                if minPosition < maxPosition:
-                    if j[1]:
-                        y[k, 2] += 1
-                        for (regionStart, regionEnd) in j[2]:
-                            y[k, 0] += max(0, min(regionEnd, maxPosition) - max(regionStart, minPosition))
-                    else:
-                        unmappedReads += 1
-                elif j[1]:
-                    y[k, 2] += 1
-                else:
-                    unmappedReads += 1
-            else:
-                unmappedReads += 1
-        y[ : , 1] += 10 * numpy.finfo(numpy.float32).eps
-        y[ : , 0] /= y[ : , 1]
-        mask = y[ : , 0] < abundance
-        y[mask, 0] = 0
-        mappedReads = numpy.sum(y[~mask, 2], dtype = numpy.float32)
-        unmappedReads += numpy.sum(y[mask, 2], dtype = numpy.float32)
-        y[ : , 0] *= mappedReads / ((mappedReads + unmappedReads + 10 * numpy.finfo(numpy.float32).eps) * (numpy.sum(y[ : , 0]) + 10 * numpy.finfo(numpy.float32).eps))
-        for cluster, j in zip(cluster2i.keys(), y[ : , 0]):
-            x[cluster2nodes[cluster], i] += j
-        with M.get_lock():
-            M.value += 1
-            processBar.plot(M.value)
-    return None
-
-
-def createProcesses(cluster2nodes, n, m, trim, mapq, identity, abundance, threads):
-    sharedX = RawArray(c_float, n * m)
-    M = Value(c_int64, 0)
-    x = numpy.ndarray(shape = (n, m), dtype = numpy.float32, buffer = sharedX)
-    queue = Queue(threads)
-    processes = list()
-    for i in range(threads):
-        processes.append(Process(target = abundanceProcess, args = (queue, sharedX, n, m, cluster2nodes, trim, mapq, identity, abundance, M)))
-        processes[-1].start()
-    return (queue, processes, x, M)
-
-
-def freeProcesses(queue, processes):
-    for process in processes:
-        queue.put((None, None))
-    queue.close()
-    queue.join_thread()
-    for process in processes:
-        process.join()
-        process.close()
-    return None
+def createMappingFile(bamIndex, temp):
+    mappingFile = temp.joinpath(uuid4().hex)
+    openFile = mappingFile.open('w')
+    openFile.write('Sequence ID\tGenome ID\n')
+    for i in range(bamIndex.n):
+        sequence = bamIndex.sequences[i].decode('ascii')
+        openFile.write(f'{sequence}\t{sequence.split('.', maxsplit = 1)[0]}\n')
+    openFile.close()
+    return mappingFile
 
 
 def writeFile(file, x, rowNames, columnNames):
@@ -133,20 +69,40 @@ def writeFile(file, x, rowNames, columnNames):
 
 
 def main(parameters):
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Indexing all bam files.', flush = True)
-    indexBam(parameters.bam, parameters.threads_index)
-
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Loading annotation file.', flush = True)
+    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Loading annotation file', flush = True)
     tree, cluster2nodes = readAnnotationFile(parameters.annotation)
+    encodedBamFiles = list()
+    encodedIndexFiles = list()
+    for i in parameters.bam:
+        encodedBamFiles.append(i.encode())
+        encodedIndexFiles.append(f'{i}.index'.encode())
+    n = len(parameters.bam)
+    bam.bamIndexCreate((ctypes.c_char_p * n)(*encodedBamFiles), (ctypes.c_char_p * n)(*encodedIndexFiles), ctypes.c_size_t(n), ctypes.c_size_t(parameters.threads_index))
+    bamIndices = bam.bamIndexRead((ctypes.c_char_p * n)(*encodedIndexFiles), ctypes.c_size_t(n), ctypes.c_size_t(parameters.threads_index))
+    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Creating mapping file', flush = True)
+    temp = Path(parameters.temp)
+    mappingFile = createMappingFile(bamIndices[0], temp)
+    tempFile = temp.joinpath(uuid4().hex)
+    bam.bamAbundanceCompute((ctypes.c_char_p * n)(*encodedBamFiles), ctypes.c_size_t(n), bamIndices, str(mappingFile).encode(), str(tempFile).encode(), ctypes.c_int(0), ctypes.c_double(parameters.min_abundance), ctypes.c_uint(1000000), ctypes.c_uint8(parameters.mapq), ctypes.c_double(parameters.identity), ctypes.c_uint32(parameters.trim), ctypes.c_size_t(parameters.threads_count))
+    bam.bamIndexFree(bamIndices, ctypes.c_size_t(n))
+    mappingFile.unlink()
 
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Computing abundance.', flush = True)
     n = len(tree)
     m = len(parameters.bam)
-    queue, processes, x, M = createProcesses(cluster2nodes, n, m, parameters.trim, parameters.mapq, parameters.identity, parameters.min_abundance, parameters.threads_count)
-    for i, bamFile in enumerate(parameters.bam):
-        queue.put((i, bamFile))
-    freeProcesses(queue, processes)
-    individuals = '\t'.join(os.path.splitext(os.path.basename(i))[0] for i in parameters.bam)
+    x = numpy.zeros(shape = (n, m), dtype = numpy.float64)
+
+    individuals = list()
+    openFile = tempFile.open('r')
+    clusters = openFile.readline().rstrip('\n').split('\t')[1 : ]
+    for column, line in enumerate(openFile):
+        lines = line.rstrip('\n').split('\t')
+        individuals.append(os.path.splitext(os.path.basename(lines[0]))[0])
+        for cluster, abundance in zip(clusters, lines[1 : ]):
+            for row in cluster2nodes[cluster]:
+                x[row, column] += float(abundance)
+    openFile.close()
+    tempFile.unlink()
+    individuals = '\t'.join(individuals)
     writeFile(parameters.output, x, tree, f'Classification\t{individuals}')
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Finished.', flush = True)
+    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Finished', flush = True)
     return None

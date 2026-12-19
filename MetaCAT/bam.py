@@ -1,55 +1,50 @@
 import ctypes
-import os
-from datetime import datetime
 from gzip import GzipFile
-from hashlib import md5
 from math import ceil
-from multiprocessing import Process, Queue
-from multiprocessing.sharedctypes import RawArray, Value
 from struct import Struct
-from sys import exit, stderr
 
 import numpy
 
 from .c import findLibrary
-from .processbar import ProcessBar
 
 
-class BamIndex(ctypes.Structure):
+class BAM(ctypes.Structure):
     _fields_ = [
-        ('n', ctypes.c_int32),
-        ('headerFileOffset', ctypes.c_uint64),
-        ('headerDataOffset', ctypes.c_uint64),
+        ('bamFile', ctypes.c_char_p),
+        ('indexFile', ctypes.c_char_p),
+        ('n', ctypes.c_uint32),
         ('sequences', ctypes.POINTER(ctypes.c_char_p)),
-        ('lengths', ctypes.POINTER(ctypes.c_int32)),
+        ('lengths', ctypes.POINTER(ctypes.c_uint32)),
         ('fileOffsets', ctypes.POINTER(ctypes.c_uint64)),
         ('dataOffsets', ctypes.POINTER(ctypes.c_uint64)),
         ('dataSizes', ctypes.POINTER(ctypes.c_uint64))
     ]
 
 bam = ctypes.cdll.LoadLibrary(findLibrary('bam'))
+
 bam.bamIndexCreate.argtypes = [ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.c_size_t]
 bam.bamIndexCreate.restype = ctypes.c_int
-bam.bamIndexRead.argtypes = [ctypes.c_char_p]
-bam.bamIndexRead.restype = ctypes.POINTER(BamIndex)
-bam.bamIndexFree.argtypes = [ctypes.POINTER(BamIndex)]
+
+bam.bamAbundanceCompute.argtypes = [ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.POINTER(BAM), ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_double, ctypes.c_uint, ctypes.c_uint8, ctypes.c_double, ctypes.c_uint32, ctypes.c_size_t]
+bam.bamAbundanceCompute.restype = ctypes.c_int
+
+bam.bamCoverageMVCompute.argtypes = [ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.POINTER(BAM), ctypes.c_char_p, ctypes.c_int, ctypes.c_uint8, ctypes.c_double, ctypes.c_uint32, ctypes.c_size_t]
+bam.bamCoverageMVCompute.restype = ctypes.c_int
+
+bam.bamIndexRead.argtypes = [ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.c_size_t]
+bam.bamIndexRead.restype = ctypes.POINTER(BAM)
+
+bam.bamIndexFree.argtypes = [ctypes.POINTER(BAM), ctypes.c_size_t]
 bam.bamIndexFree.restype = ctypes.c_int
 
 invalidFlag = 0x4 + 0x100 + 0x200 + 0x400
 mapping = numpy.array([4, 0, 1, 4, 2, 4, 4, 4, 3, 4, 4, 4, 4, 4, 4, 4], dtype = numpy.uint8)
 
-struct1B = Struct('<B')
 struct1c1i = Struct('<ci')
-struct1H = Struct('<H')
 struct1i = Struct('<i')
 struct1I = Struct('<I')
-struct1I2Q = Struct('<IQQ')
-struct1i3Q = Struct('<iQQQ')
-struct1Q = Struct('<Q')
-struct2i = Struct('<2i')
 struct2i2B2x2H1i = Struct('<2i2B2x2Hi')
 struct3c = Struct('<3c')
-struct3Q = Struct('<QQQ')
 structHash = {
     b'A': (0, Struct('<c'), 1), b'B': (2, None, None)     ,
     b'c': (0, Struct('<b'), 1), b'C': (0, Struct('<B'), 1),
@@ -90,91 +85,8 @@ def readAlignment(file, fileOffset, dataOffset, dataSize):
     return None
 
 
-def indexBam(files, threads):
-    '''
-    files: sorted bam files.
-    threads: int
-    '''
-    bamFiles = list()
-    indexFiles = list()
-    for i in files:
-        bamFiles.append(i.encode())
-        indexFiles.append(f'{i}.index'.encode())
-    n = len(files)
-    bam.bamIndexCreate((ctypes.c_char_p * n)(*bamFiles), (ctypes.c_char_p * n)(*indexFiles), n, threads)
-    return None
-
-
-def readIndex(file):
-    sequences = list()
-    lengths = list()
-    fileOffsets = list()
-    dataOffsets = list()
-    dataSizes = list()
-    marker = md5()
-    pointer = bam.bamIndexRead(file.encode())
-    index = pointer.contents
-    headerFileOffset = index.headerFileOffset
-    headerDataOffset = index.headerDataOffset
-    for i in range(index.n):
-        sequences.append(index.sequences[i].decode('ascii'))
-        lengths.append(index.lengths[i])
-        fileOffsets.append(index.fileOffsets[i])
-        dataOffsets.append(index.dataOffsets[i])
-        dataSizes.append(index.dataSizes[i])
-        marker.update(index.sequences[i])
-        marker.update(index.lengths[i].to_bytes(length = 4, byteorder = 'little'))
-    bam.bamIndexFree(pointer)
-    return (marker.digest(), headerFileOffset, headerDataOffset, sequences, lengths, fileOffsets, dataOffsets, dataSizes)
-
-
-def readIndexProcess(queue, x, n, m, marker):
-    '''
-    n: #sequences
-    m: #files
-    '''
-    x = numpy.ndarray(shape = (3, n, m), dtype = numpy.int64, buffer = x)
-    while True:
-        i, file = queue.get()
-        if i is None:
-            break
-        markerI, headerFileOffset, headerDataOffset, sequences, lengths, fileOffsets, dataOffsets, dataSizes = readIndex(file)
-        if markerI != marker:
-            print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Error: All bam files should have the same header.', file = stderr, flush = True)
-        x[0, : , i] = fileOffsets[ : -1]
-        x[1, : , i] = dataOffsets[ : -1]
-        x[2, : , i] = dataSizes[ : -1]
-    return None
-
-
-def readIndices(files, threads):
-    m = len(files)
-    marker, headerFileOffset, headerDataOffset, sequences, lengths, fileOffsets, dataOffsets, dataSizes = readIndex(f'{files[0]}.index')
-    n = len(sequences) - 1
-    X = RawArray(ctypes.c_int64, 3 * n * m)
-    x = numpy.ndarray(shape = (3, n, m), dtype = numpy.int64, buffer = X)
-    x[0, : , 0] = fileOffsets[ : -1]
-    x[1, : , 0] = dataOffsets[ : -1]
-    x[2, : , 0] = dataSizes[ : -1]
-    queue = Queue(threads)
-    processes = list()
-    for i in range(threads):
-        processes.append(Process(target = readIndexProcess, args = (queue, X, n, m, marker)))
-        processes[-1].start()
-    for i, file in enumerate(files[1 : ], start = 1):
-        queue.put((i, f'{file}.index'))
-    for process in processes:
-        queue.put((None, None))
-    queue.close()
-    queue.join_thread()
-    for process in processes:
-        process.join()
-        process.close()
-    return (sequences[ : -1], lengths[ : -1], x[0], x[1], x[2])
-
-
 def readNM(alignment, alignmentSize, offset):
-    nm = 0
+    nm = -1
     while offset < alignmentSize: # optional fields #
         tagA, tagB, valueType = struct3c.unpack_from(alignment, offset = offset)
         offset += 3
@@ -191,80 +103,44 @@ def decodeRead(file, fileOffset, dataOffset, dataSize, minMAPQ, minIdentity):
     for alignment, alignmentSize in readAlignment(file, fileOffset, dataOffset, dataSize):
         _, referencePosition, readIDLength, mapq, nCigars, flag, readLength = struct2i2B2x2H1i.unpack_from(alignment)
         if (flag & invalidFlag == 0) and (mapq >= minMAPQ) and nCigars:
-            alignedLength = 0
-            ungappedLength = 0
-            nm = 0
             offset = 32 + readIDLength # 32 + readIDLength #
             cigarOffset = 4 * nCigars
             read = alignment[offset + cigarOffset : offset + cigarOffset + ceil(readLength * 0.5)]
             readPosition = 0
+            cigar07 = 0
+            cigar128 = 0
             for cigar in struct1I.iter_unpack(alignment[offset : offset + cigarOffset]):
                 operations = cigar[0] >> 4
                 operation = cigar[0] & 0x0F # MIDNSHP=X #
-                if operation in {0, 7, 8}: # =MX #
+                if operation in {0, 7}: # =M #
                     ungappedRegions.append((referencePosition, referencePosition + operations, readPosition, readPosition + operations))
                     referencePosition += operations
                     readPosition += operations
-                    ungappedLength += operations
-                    alignedLength += operations
-                elif operation == 2: # D #
-                    referencePosition += operations
-                    alignedLength += operations
-                    nm -= operations
+                    cigar07 += operations
                 elif operation == 1: # I #
                     readPosition += operations
-                    alignedLength += operations
-                    nm -= operations
+                    cigar128 += operations
+                elif operation == 2: # D #
+                    referencePosition += operations
+                    cigar128 += operations
                 elif operation == 3: # N #
                     referencePosition += operations
                 elif operation == 4: # S #
                     readPosition += operations
+                elif operation == 8: # X #
+                    ungappedRegions.append((referencePosition, referencePosition + operations, readPosition, readPosition + operations))
+                    referencePosition += operations
+                    readPosition += operations
+                    cigar128 += operations
             offset += cigarOffset + ceil(readLength * 0.5) + readLength # cigar + seq + qual #
-            nm += readNM(alignment, alignmentSize, offset)
-            if ungappedLength - max(0, nm) >= alignedLength * minIdentity:
-                read = numpy.asarray(list(read), dtype = numpy.uint8)[ : , None]
-                yield (mapping[numpy.hstack((read >> 4, read & 0x0F), dtype = numpy.uint8).flatten()], ungappedRegions)
+            nm = readNM(alignment, alignmentSize, offset)
+            if nm > -1:
+                if cigar07 + cigar128 - nm >= (cigar07 + cigar128) * minIdentity:
+                    read = numpy.asarray(list(read), dtype = numpy.uint8)[ : , None]
+                    yield (mapping[numpy.hstack((read >> 4, read & 0x0F), dtype = numpy.uint8).flatten()], ungappedRegions)
+            else:
+                if cigar07 >= (cigar07 + cigar128) * minIdentity:
+                    read = numpy.asarray(list(read), dtype = numpy.uint8)[ : , None]
+                    yield (mapping[numpy.hstack((read >> 4, read & 0x0F), dtype = numpy.uint8).flatten()], ungappedRegions)
             ungappedRegions.clear()
-    return None
-
-
-def getUngappedRegions(file, fileOffset, dataOffset, dataSize, minMAPQ, minIdentity):
-    ungappedRegions = list()
-    for alignment, alignmentSize in readAlignment(file, fileOffset, dataOffset, dataSize):
-        referenceID, position, readIDLength, mapq, nCigars, flag, readLength = struct2i2B2x2H1i.unpack_from(alignment)
-        if flag & 0x4 == 0:
-            if (flag & invalidFlag == 0) and (mapq >= minMAPQ) and nCigars:
-                offset = 32 + readIDLength # 32 + readIDLength #
-                cigarOffset = 4 * nCigars
-                alignedLength = 0
-                ungappedLength = 0
-                nm = 0
-                for cigar in struct1I.iter_unpack(alignment[offset : offset + cigarOffset]):
-                    operations = cigar[0] >> 4
-                    operation = cigar[0] & 0x0F # MIDNSHP=X #
-                    if operation in {0, 7, 8}: # =MX: consume reference #
-                        ungappedRegions.append((position, position + operations))
-                        ungappedLength += operations
-                        position += operations
-                        alignedLength += operations
-                    elif operation == 2: # D: consume reference #
-                        position += operations
-                        alignedLength += operations
-                        nm -= operations
-                    elif operation == 1:
-                        alignedLength += operations
-                        nm -= operations
-                    elif operation == 3: # N: consume reference #
-                        position += operations
-                offset += cigarOffset + ceil(readLength * 0.5) + readLength # cigar + seq + qual #
-                nm += readNM(alignment, alignmentSize, offset)
-                if ungappedLength - max(0, nm) < alignedLength * minIdentity:
-                    ungappedRegions.clear()
-            elif flag & 0x100:
-                continue
-            alignmentType = 1
-        else:
-            alignmentType = 0
-        yield (referenceID, alignmentType, ungappedRegions) # alignmentType: 0 - unmapped alignment, 1 - mapped alignment #
-        ungappedRegions.clear()
     return None

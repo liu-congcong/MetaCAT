@@ -56,10 +56,6 @@ def __init__():
         help = f'Number of threads for counting depth.\nThe value should be a positive integer.\nDefault: {os.cpu_count()}.'
     )
     coverage_parser.add_argument(
-        '-m', '--min-sequence-length', default = 100, type = int, required = False, metavar = '<int>',
-        help = 'Calculations applies only to the sequences with length being greater than or equal to this value.\nThe value should be greater than 2 * "trim" + 1.\nDefault: 100.'
-    )
-    coverage_parser.add_argument(
         '--bam-suffix', default = 'bam', type = str, required = False, metavar = '<str>',
         help = 'If directories are provided with "-b|--bam", only files with the specified suffix will be selected.\nDefault: bam.'
     )
@@ -72,8 +68,8 @@ def __init__():
         help = 'Ignore the regions at both ends of a sequence when do calculations.\nThe value should be a non-negative integer.\nDefault: 0.'
     )
     coverage_parser.add_argument(
-        '--mapq', type = int, required = False, metavar = '<int>',
-        help = 'MAPQ threshold.\nThe value should be a non-negative integer.\nDefault: 0 (#sequences < 5000000), 20 (#sequences >= 5000000), 30 (#sequences >= 10000000).'
+        '--mapq', default = 0, type = int, required = False, metavar = '<int>',
+        help = 'MAPQ threshold.\nThe value should be a non-negative integer.\nDefault: 0.'
     )
     coverage_parser.add_argument(
         '--identity', default = 0.90, type = float, required = False, metavar = '<float>',
@@ -543,6 +539,10 @@ def __init__():
         '--min-abundance', default = 0.10, type = float, required = False, metavar = '<float>',
         help = 'Absolute abundance less than this value will be set to 0.\nThe value should be from 0 to 1.\nDefault: 0.10.'
     )
+    abundance_parser.add_argument(
+        '--temp', default = os.getcwd(), type = str, required = False, metavar = '<str>',
+        help = f'Path to the temporary directory.\nDefault: {os.getcwd()}.'
+    )
 
     # abundanceTest parser #
     abundanceTest_parser = subparsers.add_parser(
@@ -844,10 +844,8 @@ def parse_parameters(parameters):
         io_test.isWriteable(parameters.output)
         assert parameters.threads_index > 0, '"-ti|--threads-index" should be a positive integer.'
         assert parameters.threads_count > 0, '"-tc|--threads-count" should be a positive integer.'
-        assert parameters.min_sequence_length > parameters.trim * 2 + 1, '"-m|--min-sequence-length" should be greater than 2 * "trim" + 1.'
         assert parameters.trim >= 0, '"--trim" should be a non-negative integer.'
-        if parameters.mapq is not None:
-            assert parameters.mapq >= 0, '"--mapq" should be a non-negative integer.'
+        assert parameters.mapq >= 0, '"--mapq" should be a non-negative integer.'
         assert parameters.identity >= 0 and parameters.identity <= 1, '"--identity" should be from 0 to 1.'
         if parameters.long:
             parameters.identity = 0
@@ -1024,6 +1022,8 @@ def parse_parameters(parameters):
         if parameters.long:
             parameters.identity = 0
         assert parameters.min_abundance >= 0 and parameters.min_abundance <= 1, '"--min-abundance" should be from 0 to 1.'
+        parameters.temp = os.path.abspath(parameters.temp)
+        io_test.isWriteable(parameters.temp, 'directory')
 
     elif parameters.command == 'abundanceTest':
         parameters.abundance = os.path.abspath(parameters.abundance)

@@ -1,15 +1,16 @@
+import ctypes
 import gzip
 import os
 from ctypes import c_int64
 from datetime import datetime
-from multiprocessing import Process, Queue
+from multiprocessing import Process, Queue, RawArray
 from multiprocessing.sharedctypes import Value
 from uuid import uuid4
 
 import numpy
 from threadpoolctl import threadpool_limits
 
-from .bam import decodeRead, indexBam, readIndices
+from .bam import bam, decodeRead
 from .processbar import ProcessBar
 
 
@@ -139,11 +140,28 @@ def writeFile(individuals, inputFiles, outputFile):
 
 
 def main(parameters):
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Indexing all bam files.', flush = True)
-    indexBam(parameters.bam, parameters.threads_index)
+    encodedBamFiles = list()
+    encodedIndexFiles = list()
+    for i in parameters.bam:
+        encodedBamFiles.append(i.encode())
+        encodedIndexFiles.append(f'{i}.index'.encode())
+    n = len(parameters.bam)
+    bam.bamIndexCreate((ctypes.c_char_p * n)(*encodedBamFiles), (ctypes.c_char_p * n)(*encodedIndexFiles), ctypes.c_size_t(n), ctypes.c_size_t(parameters.threads_index))
+    bamIndices = bam.bamIndexRead((ctypes.c_char_p * n)(*encodedIndexFiles), ctypes.c_size_t(n), ctypes.c_size_t(parameters.threads_index))
 
-    print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Loading all index files.', flush = True)
-    sequences, lengths, fileOffsets, dataOffsets, dataSizes = readIndices(parameters.bam, parameters.threads_index)
+    sequences = list()
+    lengths = list()
+    for i in range(bamIndices[0].n):
+        sequences.append(bamIndices[0].sequences[i].decode('ascii'))
+        lengths.append(bamIndices[0].lengths[i])
+    m = bamIndices[0].n
+    X = RawArray(ctypes.c_uint64, 3 * m * n)
+    x = numpy.ndarray(shape = (3, m, n), dtype = numpy.uint64, buffer = X)
+    for i in range(n):
+        x[0, : , i] = bamIndices[i].fileOffsets[ : m]
+        x[1, : , i] = bamIndices[i].dataOffsets[ : m]
+        x[2, : , i] = bamIndices[i].dataSizes[ : m]
+    bam.bamIndexFree(bamIndices, ctypes.c_size_t(n))
 
     individuals = [os.path.splitext(os.path.basename(i))[0] for i in parameters.bam]
 
@@ -152,7 +170,7 @@ def main(parameters):
 
     print(f'{datetime.now().strftime("%Y-%m-%d %H:%M:%S")} Calling variants.', flush = True)
     queue, processes, tempfiles, n = createProcesses(parameters.bam, parameters.threads_call, parameters.mapq, parameters.identity, parameters.coverage, parameters.depth, numpy.sum(lengths))
-    for sequence, length, fileOffset, dataOffset, dataSize in zip(sequences, lengths, fileOffsets, dataOffsets, dataSizes):
+    for sequence, length, fileOffset, dataOffset, dataSize in zip(sequences, lengths, x[0], x[1], x[2]):
         i = cluster2i[sequence.split('.', maxsplit = 1)[0]]
         queue.put((sequence, classifications[i], length, fileOffset, dataOffset, dataSize))
     freeProcesses(queue, processes)

@@ -1,0 +1,14 @@
+Classification	c1i1	c1i2	c2i1	c2i2
+d__Bacteria	0.9588321	0.960913	0.95205677	0.9657501
+d__Bacteria;p__Campylobacterota	0.5757959	0.38455814	0.76188487	0.19363853
+d__Bacteria;p__Campylobacterota;c__Campylobacteria	0.5757959	0.38455814	0.76188487	0.19363853
+d__Bacteria;p__Campylobacterota;c__Campylobacteria;o__Campylobacterales	0.5757959	0.38455814	0.76188487	0.19363853
+d__Bacteria;p__Campylobacterota;c__Campylobacteria;o__Campylobacterales;f__Helicobacteraceae	0.5757959	0.38455814	0.76188487	0.19363853
+d__Bacteria;p__Campylobacterota;c__Campylobacteria;o__Campylobacterales;f__Helicobacteraceae;g__Helicobacter	0.5757959	0.38455814	0.76188487	0.19363853
+d__Bacteria;p__Campylobacterota;c__Campylobacteria;o__Campylobacterales;f__Helicobacteraceae;g__Helicobacter;s__Helicobacter pylori_C	0.5757959	0.38455814	0.76188487	0.19363853
+d__Bacteria;p__Pseudomonadota	0.3830362	0.57635486	0.19017188	0.77211154
+d__Bacteria;p__Pseudomonadota;c__Gammaproteobacteria	0.3830362	0.57635486	0.19017188	0.77211154
+d__Bacteria;p__Pseudomonadota;c__Gammaproteobacteria;o__Enterobacterales	0.3830362	0.57635486	0.19017188	0.77211154
+d__Bacteria;p__Pseudomonadota;c__Gammaproteobacteria;o__Enterobacterales;f__Pasteurellaceae	0.3830362	0.57635486	0.19017188	0.77211154
+d__Bacteria;p__Pseudomonadota;c__Gammaproteobacteria;o__Enterobacterales;f__Pasteurellaceae;g__Haemophilus	0.3830362	0.57635486	0.19017188	0.77211154
+d__Bacteria;p__Pseudomonadota;c__Gammaproteobacteria;o__Enterobacterales;f__Pasteurellaceae;g__Haemophilus;s__Haemophilus influenzae	0.3830362	0.57635486	0.19017188	0.77211154
