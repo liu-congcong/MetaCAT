@@ -13,7 +13,7 @@ def main(parameters):
     n = len(parameters.bam)
     bam.bamIndexCreate((ctypes.c_char_p * n)(*encodedBamFiles), (ctypes.c_char_p * n)(*encodedIndexFiles), ctypes.c_size_t(n), ctypes.c_size_t(parameters.threads_index))
     bamIndices = bam.bamIndexRead((ctypes.c_char_p * n)(*encodedIndexFiles), ctypes.c_size_t(n), ctypes.c_size_t(parameters.threads_index))
-    bam.bamCoverageMVCompute((ctypes.c_char_p * n)(*encodedBamFiles), ctypes.c_size_t(n), bamIndices, parameters.output.encode(), ctypes.c_int(1), ctypes.c_uint8(parameters.mapq), ctypes.c_double(parameters.identity), ctypes.c_uint32(parameters.trim), ctypes.c_size_t(parameters.threads_count))
+    bam.bamCoverageMVCompute((ctypes.c_char_p * n)(*encodedBamFiles), ctypes.c_size_t(n), bamIndices, parameters.output.encode(), ctypes.c_uint8(parameters.mapq), ctypes.c_double(parameters.identity), ctypes.c_uint32(parameters.trim), ctypes.c_size_t(parameters.threads_count))
     bam.bamIndexFree(bamIndices, ctypes.c_size_t(n))
     if parameters.no_index:
         for i in parameters.bam:

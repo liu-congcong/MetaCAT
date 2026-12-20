@@ -25,10 +25,10 @@ bam = ctypes.cdll.LoadLibrary(findLibrary('bam'))
 bam.bamIndexCreate.argtypes = [ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.c_size_t]
 bam.bamIndexCreate.restype = ctypes.c_int
 
-bam.bamAbundanceCompute.argtypes = [ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.POINTER(BAM), ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_double, ctypes.c_uint, ctypes.c_uint8, ctypes.c_double, ctypes.c_uint32, ctypes.c_size_t]
+bam.bamAbundanceCompute.argtypes = [ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.POINTER(BAM), ctypes.c_char_p, ctypes.c_char_p, ctypes.c_double, ctypes.c_uint, ctypes.c_uint8, ctypes.c_double, ctypes.c_uint32, ctypes.c_size_t]
 bam.bamAbundanceCompute.restype = ctypes.c_int
 
-bam.bamCoverageMVCompute.argtypes = [ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.POINTER(BAM), ctypes.c_char_p, ctypes.c_int, ctypes.c_uint8, ctypes.c_double, ctypes.c_uint32, ctypes.c_size_t]
+bam.bamCoverageMVCompute.argtypes = [ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.POINTER(BAM), ctypes.c_char_p, ctypes.c_uint8, ctypes.c_double, ctypes.c_uint32, ctypes.c_size_t]
 bam.bamCoverageMVCompute.restype = ctypes.c_int
 
 bam.bamIndexRead.argtypes = [ctypes.POINTER(ctypes.c_char_p), ctypes.c_size_t, ctypes.c_size_t]

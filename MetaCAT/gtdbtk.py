@@ -1,7 +1,7 @@
 from datetime import datetime
 from pathlib import Path
 from shutil import rmtree
-from subprocess import PIPE, STDOUT, run
+from subprocess import run
 from sys import exit, stderr
 from uuid import uuid4
 

@@ -83,7 +83,7 @@ def main(parameters):
     temp = Path(parameters.temp)
     mappingFile = createMappingFile(bamIndices[0], temp)
     tempFile = temp.joinpath(uuid4().hex)
-    bam.bamAbundanceCompute((ctypes.c_char_p * n)(*encodedBamFiles), ctypes.c_size_t(n), bamIndices, str(mappingFile).encode(), str(tempFile).encode(), ctypes.c_int(0), ctypes.c_double(parameters.min_abundance), ctypes.c_uint(1000000), ctypes.c_uint8(parameters.mapq), ctypes.c_double(parameters.identity), ctypes.c_uint32(parameters.trim), ctypes.c_size_t(parameters.threads_count))
+    bam.bamAbundanceCompute((ctypes.c_char_p * n)(*encodedBamFiles), ctypes.c_size_t(n), bamIndices, str(mappingFile).encode(), str(tempFile).encode(), ctypes.c_double(parameters.min_abundance), ctypes.c_uint(1000000), ctypes.c_uint8(parameters.mapq), ctypes.c_double(parameters.identity), ctypes.c_uint32(parameters.trim), ctypes.c_size_t(parameters.threads_count))
     bam.bamIndexFree(bamIndices, ctypes.c_size_t(n))
     mappingFile.unlink()
 
